@@ -2183,6 +2183,245 @@ where
     ))
 }
 
+/// Configuration for the Espresso algorithm
+///
+/// Controls the behaviour of the Espresso heuristic logic minimiser. This configuration
+/// can be used with **both the high-level and low-level APIs** to tune the minimisation
+/// process for your specific needs.
+///
+/// # When to Use
+///
+/// Most users should use the **default configuration** which provides a good balance
+/// between speed and result quality. Consider customising when you need:
+///
+/// - **Maximum speed** with acceptable quality loss (`single_expand = true`)
+/// - **Debugging** algorithm behaviour (`debug = true`, `trace = true`)
+/// - **Performance metrics** (`summary = true`)
+/// - **Non-deterministic exploration** (`use_random_order = true`)
+///
+/// # Works with Both APIs
+///
+/// ## High-Level API (`Cover`)
+///
+/// Use with [`Cover::minimize_with_config()`](crate::cover::Minimizable::minimize_with_config):
+///
+/// ```
+/// use espresso_logic::{Anonymous, Cover, CoverType, Cube, CubeType, EspressoConfig, Minimizable};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let mut cover = Cover::<Anonymous, Anonymous>::anonymous(CoverType::F);
+/// cover.push(Cube::anonymous(&[Some(true), Some(false)], &[true], CubeType::F));
+///
+/// // Use custom configuration
+/// let mut config = EspressoConfig::default();
+/// config.single_expand = true;  // Fast mode
+/// config.summary = true;        // Show statistics
+///
+/// cover.minimize_with_config(&config)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// ## Low-Level API (`espresso` module)
+///
+/// Use when creating an [`Espresso`] instance:
+///
+/// ```
+/// use espresso_logic::espresso::{Espresso, EspressoCover};
+/// use espresso_logic::EspressoConfig;
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// // Create instance with custom config
+/// let mut config = EspressoConfig::default();
+/// config.single_expand = true;
+/// let _esp = Espresso::new(2, 1, &config);
+///
+/// // All operations use this configuration
+/// let cubes = [(&[0, 1][..], &[1][..])];
+/// let cover = EspressoCover::from_cubes(&cubes, 2, 1)?;
+/// let (result, _, _) = cover.minimize(None, None);
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Common Configuration Patterns
+///
+/// ## Fast Mode (Recommended for Large Problems)
+///
+/// ```
+/// use espresso_logic::EspressoConfig;
+///
+/// let mut config = EspressoConfig::default();
+/// config.single_expand = true;  // Skip iterative expand phase
+/// // Results: ~30-50% faster, typically 5-10% larger covers
+/// ```
+///
+/// ## Quality Mode (Default)
+///
+/// ```
+/// use espresso_logic::EspressoConfig;
+///
+/// let config = EspressoConfig::default();
+/// // remove_essential = true (remove obvious terms first)
+/// // force_irredundant = true (ensure no redundant cubes)
+/// // unwrap_onset = true (preprocessing optimization)
+/// // single_expand = false (iterate for best results)
+/// ```
+///
+/// ## Debug Mode
+///
+/// ```
+/// use espresso_logic::EspressoConfig;
+///
+/// let mut config = EspressoConfig::default();
+/// config.debug = true;      // Print detailed algorithm steps
+/// config.trace = true;      // Show phase transitions
+/// config.summary = true;    // Display final statistics
+/// ```
+///
+/// ## Experimental Mode
+///
+/// ```
+/// use espresso_logic::EspressoConfig;
+///
+/// let mut config = EspressoConfig::default();
+/// config.use_super_gasp = true;    // Enhanced heuristics
+/// config.use_random_order = true;   // Non-deterministic exploration
+/// // May find better solutions but results vary between runs
+/// ```
+///
+/// # Performance Guidelines
+///
+/// | Problem Size | Recommended Setting | Expected Speedup |
+/// |--------------|-------------------|------------------|
+/// | < 100 cubes | Default | N/A (very fast) |
+/// | 100-1000 cubes | `single_expand = true` | 30-50% faster |
+/// | > 1000 cubes | `single_expand = true` | 40-60% faster |
+///
+/// Quality trade-off with `single_expand = true`: typically 5-10% larger results.
+///
+/// # Algorithm Background
+///
+/// Espresso uses a heuristic approach with several phases:
+/// 1. **Reduce** - Remove redundant literals from cubes
+/// 2. **Expand** - Enlarge cubes to cover more area
+/// 3. **Irredundant** - Remove covered cubes
+/// 4. **Lastgasp** - Final optimisation pass
+///
+/// The configuration controls how aggressively each phase operates.
+///
+/// Deliberately an open (non-`#[non_exhaustive]`) struct: the ergonomic
+/// `EspressoConfig { single_expand: true, ..Default::default() }` literal is worth keeping, and the
+/// vintage Espresso algorithm is unlikely to grow new options — so the narrow break of adding a field
+/// later (only for downstream code that constructs it exhaustively without `..Default::default()`) is
+/// an acceptable trade.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct EspressoConfig {
+    /// Enable debugging output to stderr
+    ///
+    /// When `true`, prints detailed information about the minimisation process.
+    /// Useful for understanding algorithm behaviour but verbose.
+    ///
+    /// **Default:** `false`
+    pub debug: bool,
+
+    /// Enable verbose debugging output
+    ///
+    /// Even more detailed than `debug`. Only use for deep algorithm analysis.
+    ///
+    /// **Default:** `false`
+    pub verbose_debug: bool,
+
+    /// Print trace information during minimisation
+    ///
+    /// Shows progress through different minimisation phases.
+    ///
+    /// **Default:** `false`
+    pub trace: bool,
+
+    /// Print summary statistics after minimisation
+    ///
+    /// Shows cube counts, execution time, and optimisation metrics.
+    ///
+    /// **Default:** `false`
+    pub summary: bool,
+
+    /// Remove essential prime implicants before minimisation
+    ///
+    /// Essential primes are terms that must be in any minimal cover. Removing
+    /// them first can speed up minimisation for large problems.
+    ///
+    /// **Default:** `true` (recommended)
+    pub remove_essential: bool,
+
+    /// Force the cover to be irredundant
+    ///
+    /// Ensures no cube can be removed without changing the function. Should
+    /// normally be enabled for minimal results.
+    ///
+    /// **Default:** `true` (recommended)
+    pub force_irredundant: bool,
+
+    /// Unwrap the onset before minimisation
+    ///
+    /// A preprocessing step that can improve results for certain functions.
+    ///
+    /// **Default:** `true` (recommended)
+    pub unwrap_onset: bool,
+
+    /// Use single expand mode (faster but may be less optimal)
+    ///
+    /// Performs only one expand phase instead of iterating. Significantly
+    /// faster for large problems, with minimal quality loss in practice.
+    ///
+    /// **Performance vs Quality:** Set `true` for speed, `false` for optimal results.
+    ///
+    /// **Default:** `false`
+    pub single_expand: bool,
+
+    /// Use super gasp heuristic
+    ///
+    /// An enhanced version of the GASP (Generalized Algorithm for Simplification
+    /// of Products) heuristic that can find better solutions at some cost.
+    ///
+    /// **Default:** `false`
+    pub use_super_gasp: bool,
+
+    /// Use random order for processing
+    ///
+    /// Randomizes the order of cube processing. Can occasionally find better
+    /// solutions but makes results non-deterministic.
+    ///
+    /// **Default:** `false` (deterministic results)
+    pub use_random_order: bool,
+}
+
+impl Default for EspressoConfig {
+    fn default() -> Self {
+        // Match C defaults from main.c lines 51-72
+        EspressoConfig {
+            debug: false,
+            verbose_debug: false,
+            trace: false,
+            summary: false,
+            remove_essential: true,
+            force_irredundant: true,
+            unwrap_onset: true,
+            single_expand: false,
+            use_super_gasp: false,
+            use_random_order: false,
+        }
+    }
+}
+
+impl EspressoConfig {
+    /// Create a new configuration with defaults
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Comprehensive multi-threaded tests for thread-local Espresso API
@@ -3190,243 +3429,5 @@ mod tests {
         let _d_cubes: Vec<_> = d.to_cubes(2, 1, CubeType::F).collect();
         let _r_cubes: Vec<_> = r.to_cubes(2, 1, CubeType::F).collect();
         // D and R covers are successfully retrieved
-    }
-}
-/// Configuration for the Espresso algorithm
-///
-/// Controls the behaviour of the Espresso heuristic logic minimiser. This configuration
-/// can be used with **both the high-level and low-level APIs** to tune the minimisation
-/// process for your specific needs.
-///
-/// # When to Use
-///
-/// Most users should use the **default configuration** which provides a good balance
-/// between speed and result quality. Consider customising when you need:
-///
-/// - **Maximum speed** with acceptable quality loss (`single_expand = true`)
-/// - **Debugging** algorithm behaviour (`debug = true`, `trace = true`)
-/// - **Performance metrics** (`summary = true`)
-/// - **Non-deterministic exploration** (`use_random_order = true`)
-///
-/// # Works with Both APIs
-///
-/// ## High-Level API (`Cover`)
-///
-/// Use with [`Cover::minimize_with_config()`](crate::cover::Minimizable::minimize_with_config):
-///
-/// ```
-/// use espresso_logic::{Anonymous, Cover, CoverType, Cube, CubeType, EspressoConfig, Minimizable};
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let mut cover = Cover::<Anonymous, Anonymous>::anonymous(CoverType::F);
-/// cover.push(Cube::anonymous(&[Some(true), Some(false)], &[true], CubeType::F));
-///
-/// // Use custom configuration
-/// let mut config = EspressoConfig::default();
-/// config.single_expand = true;  // Fast mode
-/// config.summary = true;        // Show statistics
-///
-/// cover.minimize_with_config(&config)?;
-/// # Ok(())
-/// # }
-/// ```
-///
-/// ## Low-Level API (`espresso` module)
-///
-/// Use when creating an [`Espresso`] instance:
-///
-/// ```
-/// use espresso_logic::espresso::{Espresso, EspressoCover};
-/// use espresso_logic::EspressoConfig;
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// // Create instance with custom config
-/// let mut config = EspressoConfig::default();
-/// config.single_expand = true;
-/// let _esp = Espresso::new(2, 1, &config);
-///
-/// // All operations use this configuration
-/// let cubes = [(&[0, 1][..], &[1][..])];
-/// let cover = EspressoCover::from_cubes(&cubes, 2, 1)?;
-/// let (result, _, _) = cover.minimize(None, None);
-/// # Ok(())
-/// # }
-/// ```
-///
-/// # Common Configuration Patterns
-///
-/// ## Fast Mode (Recommended for Large Problems)
-///
-/// ```
-/// use espresso_logic::EspressoConfig;
-///
-/// let mut config = EspressoConfig::default();
-/// config.single_expand = true;  // Skip iterative expand phase
-/// // Results: ~30-50% faster, typically 5-10% larger covers
-/// ```
-///
-/// ## Quality Mode (Default)
-///
-/// ```
-/// use espresso_logic::EspressoConfig;
-///
-/// let config = EspressoConfig::default();
-/// // remove_essential = true (remove obvious terms first)
-/// // force_irredundant = true (ensure no redundant cubes)
-/// // unwrap_onset = true (preprocessing optimization)
-/// // single_expand = false (iterate for best results)
-/// ```
-///
-/// ## Debug Mode
-///
-/// ```
-/// use espresso_logic::EspressoConfig;
-///
-/// let mut config = EspressoConfig::default();
-/// config.debug = true;      // Print detailed algorithm steps
-/// config.trace = true;      // Show phase transitions
-/// config.summary = true;    // Display final statistics
-/// ```
-///
-/// ## Experimental Mode
-///
-/// ```
-/// use espresso_logic::EspressoConfig;
-///
-/// let mut config = EspressoConfig::default();
-/// config.use_super_gasp = true;    // Enhanced heuristics
-/// config.use_random_order = true;   // Non-deterministic exploration
-/// // May find better solutions but results vary between runs
-/// ```
-///
-/// # Performance Guidelines
-///
-/// | Problem Size | Recommended Setting | Expected Speedup |
-/// |--------------|-------------------|------------------|
-/// | < 100 cubes | Default | N/A (very fast) |
-/// | 100-1000 cubes | `single_expand = true` | 30-50% faster |
-/// | > 1000 cubes | `single_expand = true` | 40-60% faster |
-///
-/// Quality trade-off with `single_expand = true`: typically 5-10% larger results.
-///
-/// # Algorithm Background
-///
-/// Espresso uses a heuristic approach with several phases:
-/// 1. **Reduce** - Remove redundant literals from cubes
-/// 2. **Expand** - Enlarge cubes to cover more area
-/// 3. **Irredundant** - Remove covered cubes
-/// 4. **Lastgasp** - Final optimisation pass
-///
-/// The configuration controls how aggressively each phase operates.
-///
-/// Deliberately an open (non-`#[non_exhaustive]`) struct: the ergonomic
-/// `EspressoConfig { single_expand: true, ..Default::default() }` literal is worth keeping, and the
-/// vintage Espresso algorithm is unlikely to grow new options — so the narrow break of adding a field
-/// later (only for downstream code that constructs it exhaustively without `..Default::default()`) is
-/// an acceptable trade.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct EspressoConfig {
-    /// Enable debugging output to stderr
-    ///
-    /// When `true`, prints detailed information about the minimisation process.
-    /// Useful for understanding algorithm behaviour but verbose.
-    ///
-    /// **Default:** `false`
-    pub debug: bool,
-
-    /// Enable verbose debugging output
-    ///
-    /// Even more detailed than `debug`. Only use for deep algorithm analysis.
-    ///
-    /// **Default:** `false`
-    pub verbose_debug: bool,
-
-    /// Print trace information during minimisation
-    ///
-    /// Shows progress through different minimisation phases.
-    ///
-    /// **Default:** `false`
-    pub trace: bool,
-
-    /// Print summary statistics after minimisation
-    ///
-    /// Shows cube counts, execution time, and optimisation metrics.
-    ///
-    /// **Default:** `false`
-    pub summary: bool,
-
-    /// Remove essential prime implicants before minimisation
-    ///
-    /// Essential primes are terms that must be in any minimal cover. Removing
-    /// them first can speed up minimisation for large problems.
-    ///
-    /// **Default:** `true` (recommended)
-    pub remove_essential: bool,
-
-    /// Force the cover to be irredundant
-    ///
-    /// Ensures no cube can be removed without changing the function. Should
-    /// normally be enabled for minimal results.
-    ///
-    /// **Default:** `true` (recommended)
-    pub force_irredundant: bool,
-
-    /// Unwrap the onset before minimisation
-    ///
-    /// A preprocessing step that can improve results for certain functions.
-    ///
-    /// **Default:** `true` (recommended)
-    pub unwrap_onset: bool,
-
-    /// Use single expand mode (faster but may be less optimal)
-    ///
-    /// Performs only one expand phase instead of iterating. Significantly
-    /// faster for large problems, with minimal quality loss in practice.
-    ///
-    /// **Performance vs Quality:** Set `true` for speed, `false` for optimal results.
-    ///
-    /// **Default:** `false`
-    pub single_expand: bool,
-
-    /// Use super gasp heuristic
-    ///
-    /// An enhanced version of the GASP (Generalized Algorithm for Simplification
-    /// of Products) heuristic that can find better solutions at some cost.
-    ///
-    /// **Default:** `false`
-    pub use_super_gasp: bool,
-
-    /// Use random order for processing
-    ///
-    /// Randomizes the order of cube processing. Can occasionally find better
-    /// solutions but makes results non-deterministic.
-    ///
-    /// **Default:** `false` (deterministic results)
-    pub use_random_order: bool,
-}
-
-impl Default for EspressoConfig {
-    fn default() -> Self {
-        // Match C defaults from main.c lines 51-72
-        EspressoConfig {
-            debug: false,
-            verbose_debug: false,
-            trace: false,
-            summary: false,
-            remove_essential: true,
-            force_irredundant: true,
-            unwrap_onset: true,
-            single_expand: false,
-            use_super_gasp: false,
-            use_random_order: false,
-        }
-    }
-}
-
-impl EspressoConfig {
-    /// Create a new configuration with defaults
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
     }
 }
