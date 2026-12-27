@@ -1,3 +1,7 @@
+# The sources use `false` as a label, which C23 reserves and GCC 15 onwards compiles as by default.
+# `override` keeps the standard when CFLAGS is given on the command line.
+override CFLAGS += -std=gnu17
+
 SRC := $(wildcard *.c)
 
 OBJ := ${SRC:.c=.o}
